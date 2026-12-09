@@ -128,32 +128,10 @@ class BreastDataset(Dataset):
                 if has_file and (not is_masked):
                     # Load precomputed embedding from disk.
                     visit_embeddings = np.load(patient_data['npy_' + str(history_year)])[:self.config["input_embedding_dim"]]
-                    #if Path(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_features_MLO")).exists():
-                    #    asymmetry_features_MLO.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_features_MLO")))
-                    #    asymmetry_features_CC.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_features_CC")))
-                    #    asymmetry_coords_MLO.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_coords_MLO")))
-                    #    asymmetry_coords_CC.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_coords_CC")))
-                    #    asymmetry_maps_MLO.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_maps_MLO")))
-                    #    asymmetry_maps_CC.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_maps_CC")))
-                    #else:
-                    #    asymmetry_features_MLO.append(np.zeros((1,3)))
-                    #    asymmetry_features_CC.append(np.zeros((1,3)))
-                    #    asymmetry_coords_MLO.append(np.zeros((1,2)))
-                    #    asymmetry_coords_CC.append(np.zeros((1,2)))
-                    #    asymmetry_maps_MLO.append(np.zeros((1,5,5)))
-                    #    asymmetry_maps_CC.append(np.zeros((1,5,5)))
                     embeddings.append(visit_embeddings)
                     original_embeddings.append(visit_embeddings)
                     visit_mask.append(0)
                 else:
-                    # If missing or masked out, use a zero vector placeholder.
-                    # (512 is assumed embedding dim; should match how embeddings were saved.)
-                    #asymmetry_features_MLO.append(np.zeros((1,3)))
-                    #asymmetry_features_CC.append(np.zeros((1,3)))
-                    #asymmetry_coords_MLO.append(np.zeros((1,2)))
-                    #asymmetry_coords_CC.append(np.zeros((1,2)))
-                    #asymmetry_maps_MLO.append(np.zeros((1,5,5)))
-                    #asymmetry_maps_CC.append(np.zeros((1,5,5)))
                     embeddings.append(np.zeros((self.config["input_embedding_dim"])))
                     original_embeddings.append(np.zeros((self.config["input_embedding_dim"])))
                     visit_mask.append(1)
@@ -177,28 +155,9 @@ class BreastDataset(Dataset):
                 # Load once if exists
                 if has_file:
                     vec = np.load(patient_data[path_key])[: self.config["input_embedding_dim"]]
-                    #if Path(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_features_MLO")).exists():
-                    #    asymmetry_features_MLO.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_features_MLO")))
-                    #    asymmetry_features_CC.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_features_CC")))
-                    #    asymmetry_coords_MLO.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_coords_MLO")))
-                    #    asymmetry_coords_CC.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_coords_CC")))
-                    #    asymmetry_maps_MLO.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_maps_MLO")))
-                    #    asymmetry_maps_CC.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_maps_CC")))
-                    #else:
-                    #    asymmetry_features_MLO.append(np.zeros((1,3)))
-                    #    asymmetry_features_CC.append(np.zeros((1,3)))
-                    #    asymmetry_coords_MLO.append(np.zeros((1,2)))
-                    #    asymmetry_coords_CC.append(np.zeros((1,2)))
-                    #    asymmetry_maps_MLO.append(np.zeros((1,5,5)))
-                    #    asymmetry_maps_CC.append(np.zeros((1,5,5)))
+                    
                 else:
                     vec = np.zeros((self.config["input_embedding_dim"]), dtype=np.float32)
-                    #asymmetry_features_MLO.append(np.zeros((1,3)))
-                    #asymmetry_features_CC.append(np.zeros((1,3)))
-                    #asymmetry_coords_MLO.append(np.zeros((1,2)))
-                    #asymmetry_coords_CC.append(np.zeros((1,2)))
-                    #asymmetry_maps_MLO.append(np.zeros((1,5,5)))
-                    #asymmetry_maps_CC.append(np.zeros((1,5,5)))
 
                 # ---- original_* : NO synthetic masking, only true missingness ----
                 original_embeddings.append(vec)
@@ -219,47 +178,15 @@ class BreastDataset(Dataset):
             for history_year in history_years:
                 if pd.isna(patient_data['npy_' + str(history_year)]) == False:
                     visit_embeddings = np.load(patient_data['npy_' + str(history_year)])[:self.config["input_embedding_dim"]]
-                    #if Path(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_features_MLO")).exists():
-                    #    asymmetry_features_MLO.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_features_MLO")))
-                    #    asymmetry_features_CC.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_features_CC")))
-                    #    asymmetry_coords_MLO.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_coords_MLO")))
-                    #    asymmetry_coords_CC.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_coords_CC")))
-                    #    asymmetry_maps_MLO.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_maps_MLO")))
-                    #    asymmetry_maps_CC.append(np.load(patient_data['npy_' + str(history_year)].replace("hidden", "asymmetry_maps_CC")))
-                    #else:
-                    #    asymmetry_features_MLO.append(np.zeros((1,3)))
-                    #    asymmetry_features_CC.append(np.zeros((1,3)))
-                    #    asymmetry_coords_MLO.append(np.zeros((1,2)))
-                    #    asymmetry_coords_CC.append(np.zeros((1,2)))
-                    #    asymmetry_maps_MLO.append(np.zeros((1,5,5)))
-                    #    asymmetry_maps_CC.append(np.zeros((1,5,5)))
                     embeddings.append(visit_embeddings)
                     original_embeddings.append(visit_embeddings)
                     visit_mask.append(0)
                     original_visit_mask.append(0)
                 else:
                     embeddings.append(np.zeros((self.config["input_embedding_dim"])))
-                    #asymmetry_features_MLO.append(np.zeros((1,3)))
-                    #asymmetry_features_CC.append(np.zeros((1,3)))
-                    #asymmetry_coords_MLO.append(np.zeros((1,2)))
-                    #asymmetry_coords_CC.append(np.zeros((1,2)))
-                    #asymmetry_maps_MLO.append(np.zeros((1,5,5)))
-                    #asymmetry_maps_CC.append(np.zeros((1,5,5)))
                     original_embeddings.append(np.zeros((self.config["input_embedding_dim"])))
                     visit_mask.append(1)
                     original_visit_mask.append(1)
-
-        # Stack into arrays:
-        # - visit_embeddings: [T, D]
-        # - visit_mask: [T]
-        # - original_visit_mask: [T]
-                    
-        #asymmetry_features_MLO = np.stack(asymmetry_features_MLO).squeeze(1).astype(np.float32)
-        #asymmetry_features_CC = np.stack(asymmetry_features_CC).squeeze(1).astype(np.float32)
-        #asymmetry_coords_MLO = np.stack(asymmetry_coords_MLO).squeeze(1).astype(np.float32)
-        #asymmetry_coords_CC = np.stack(asymmetry_coords_CC).squeeze(1).astype(np.float32)
-        #asymmetry_maps_MLO = np.stack(asymmetry_maps_MLO).squeeze(1).astype(np.float32)
-        #asymmetry_maps_CC = np.stack(asymmetry_maps_CC).squeeze(1).astype(np.float32)
         embeddings = np.stack(embeddings)
         original_embeddings = np.stack(original_embeddings)
         visit_mask = np.array(visit_mask)
@@ -280,12 +207,6 @@ class BreastDataset(Dataset):
         sample['original_visit_mask'] = np.array(original_visit_mask)
         sample['viscodes'] = viscodes
         sample['label'] = label
-        #sample['asymmetry_features_MLO'] = asymmetry_features_MLO
-        #sample['asymmetry_features_CC'] = asymmetry_features_CC
-        #sample['asymmetry_coords_MLO'] = asymmetry_coords_MLO
-        #sample['asymmetry_coords_CC'] = asymmetry_coords_CC
-        #sample['asymmetry_maps_MLO'] = asymmetry_maps_MLO
-        #sample['asymmetry_maps_CC'] = asymmetry_maps_CC
         for i in range(self.config['n_pseudo']):
             sample[f"pseudo_{i}"] = patient_data[f"pseudo_{i}"]
 
