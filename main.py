@@ -20,6 +20,7 @@ import json
 import argparse
 import copy
 from torch.optim.lr_scheduler import CosineAnnealingLR
+import torch.nn.functional as F
 
 model_dict = {"LoMaR": LoMaR, "Mirai": Mirai, "VMRA": VMRA}
 def seed_function(seed, extra = False):
@@ -102,26 +103,24 @@ def compute_pos_weight_from_dataset(train_dataset, n_future_dx: int):
     return w
 
 
-def get_loss(outputs, labels, pos_weight=None):
-    """
-    outputs: [B, K] logits
-    labels:  [B, K] in {0,1,-1} where -1 is Unknown
-    pos_weight: [K] tensor or None
-    """
-    label_mask = (labels != -1).float()            # [B, K]
-    labels_safe = torch.clamp(labels, 0, 1).float()  # [B, K]
+def get_loss(outputs, labels, pos_weight=None, teacher_horizon=None):
 
-    # BCE with logits supports pos_weight (per class/horizon)
+    label_mask = (labels != -1).float()
+    labels_safe = torch.clamp(labels, 0, 1).float()
+
+    if teacher_horizon is not None:
+        horizon_mask = torch.zeros_like(label_mask)
+        horizon_mask[:, teacher_horizon - 1] = 1
+        label_mask = label_mask * horizon_mask
+
     per_elem = F.binary_cross_entropy_with_logits(
         outputs,
         labels_safe,
-        pos_weight=pos_weight,     # None or [K] broadcast to [B,K]
+        pos_weight=pos_weight,
         reduction="none"
-    )  # [B, K]
+    )
 
-    # mask out Unknowns and normalize by #known labels
-    loss = (per_elem * label_mask).sum() / label_mask.sum().clamp(min=1.0)
-    return loss
+    return (per_elem * label_mask).sum() / label_mask.sum().clamp(min=1.0)
 
 def get_example_config():  # without density, ver_1 data, visit aug off, no risk, with long early stop, survival.
     p = argparse.ArgumentParser(
@@ -131,11 +130,11 @@ def get_example_config():  # without density, ver_1 data, visit aug off, no risk
 
     # experiment
     p.add_argument("--exp-id", type=int, default=0)
-    p.add_argument("--batch-size", type=int, default=2048)
+    p.add_argument("--batch-size", type=int, default=None)
     p.add_argument("--weight-decay", type=float, default=1e-5)
     p.add_argument("--init-lr", type=float, default=1e-3)
-    p.add_argument("--train-epoch", type=int, default=50)
-    p.add_argument("--early", type=int, default=20)
+    p.add_argument("--train-epoch", type=int, default=30)
+    p.add_argument("--early", type=int, default=5)
 
     # model
     p.add_argument("--n-past-visits", type=int, default=5,
@@ -166,8 +165,11 @@ def get_example_config():  # without density, ver_1 data, visit aug off, no risk
                    help="root folder where the run folder will be created")
     p.add_argument("--run-name", type=str, default="",
                    help="optional override for results subfolder name")
+    p.add_argument("--teacher-horizon", type=int, default=None)
 
     args = p.parse_args()
+    if args.batch_size is None:
+        args.batch_size = 1024 if args.model_type == "VMRA" else 2048
 
     # Build config dict with your original keys
     config = {
@@ -191,6 +193,7 @@ def get_example_config():  # without density, ver_1 data, visit aug off, no risk
         "early": args.early,
         "model_type": args.model_type,
         "history_masking_id": args.history_masking_id,
+        "teacher_horizon": args.teacher_horizon,
     }
     return config
 
@@ -303,8 +306,17 @@ def evalute(model, test_dataset, test_loader, config, fpr = None):
 
 
 def train(model, train_loader, val_loader, config):
-    run_dir = f'{config["exp_id"]}_{config["history_masking_id"]}_{config["init_lr"]}_{config["weight_decay"]}_{config["model_embedding_dim"]}_{config["n_heads"]}'
-
+    run_dir = (
+        f'{config["model_type"]}_'
+        f'{config["exp_id"]}_'
+        f'{config["history_masking_id"]}_'
+        f'{config["n_future_dx"]}_'
+        f'{config["teacher_horizon"]}_'
+        f'{config["init_lr"]}_'
+        f'{config["weight_decay"]}_'
+        f'{config["model_embedding_dim"]}_'
+        f'{config["n_heads"]}'
+    )
     config["results_dir"] = os.path.join(config["results_root"], run_dir)
     os.makedirs(config["results_dir"], exist_ok=True)
     device = torch.device(config['torch_device'])
@@ -346,7 +358,7 @@ def train(model, train_loader, val_loader, config):
 
             outputs, _ = model(batch)                         # [B, K]
 
-            loss = get_loss(outputs, labels, pos_weight=pos_weight)
+            loss = get_loss(outputs, labels, pos_weight=pos_weight, teacher_horizon = config["teacher_horizon"])
             
             '''F.binary_cross_entropy_with_logits(
                 outputs, labels_safe, weight=label_mask, reduction='sum'
@@ -360,7 +372,7 @@ def train(model, train_loader, val_loader, config):
             ep_pred.append(outputs.detach().cpu())
             ep_label.append(labels.detach().cpu())
 
-        #scheduler.step()
+        scheduler.step()
         
         ep_pred = torch.cat(ep_pred, dim=0).numpy()
         ep_label = torch.cat(ep_label, dim=0).numpy()
@@ -382,7 +394,7 @@ def train(model, train_loader, val_loader, config):
             with torch.no_grad():
                 outputs, _ = model(batch)                         # [B, K]
 
-                loss = get_loss(outputs, labels, pos_weight=pos_weight)
+                loss = get_loss(outputs, labels, pos_weight=pos_weight, teacher_horizon = config["teacher_horizon"])
             
                 val_loss_log += loss.item() * labels.size(0)
 
@@ -403,7 +415,7 @@ def train(model, train_loader, val_loader, config):
             noimprove = 0
         else:
             noimprove += 1
-        if noimprove > config["early"]:
+        if noimprove >= config["early"]:
             break
 
     return {"train_results": per_epoch_results.to_dict(), "best_metric": best_metric}
@@ -492,6 +504,6 @@ config["n_heads"] = data[idx][2]
 config["weight_decay"] = data[idx][3]
 for i in [None,0,1,2,3]:
     config['history_masking_id'] = i
-    for fpr in [None]:
+    for fpr in [None, 0.1]:
         run_test(data[idx][0], config, fpr)
     
