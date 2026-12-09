@@ -285,8 +285,8 @@ def evalute(model, test_dataset, test_loader, config, fpr = None):
 
             # Store results in a dataframe for easy averaging/printing.
             pseudo_results.loc[i_pseudo, 'history_masking_id'] = test_dataset.history_masking_id
-            cols = ['1_year', '2_year', '3_year', '4_year', '5_year']
-            pseudo_results.loc[i_pseudo, cols] = pseudo_rocauc[1:6]
+            cols = [f'{i+1}_year' for i in range(config["n_future_dx"])]
+            pseudo_results.loc[i_pseudo, cols] = pseudo_rocauc[1:config["n_future_dx"]+1]
             pseudo_results.loc[i_pseudo, ['c_index']] = pseudo_cind
 
         # Average across pseudo groups; indexed by history_masking_id for convenience.
@@ -321,8 +321,7 @@ def train(model, train_loader, val_loader, config):
         T_max=config["train_epoch"],   # full cosine over all epochs
         eta_min=config.get("min_lr", 1e-6)
     )
-    k = 3
-    cols = ['1_year', '2_year', '3_year', '4_year', '5_year']
+    cols = [f'{i+1}_year' for i in range(config["n_future_dx"])]
     per_epoch_results = pd.DataFrame()
 
 
@@ -367,7 +366,7 @@ def train(model, train_loader, val_loader, config):
         ep_label = torch.cat(ep_label, dim=0).numpy()
 
         rocauc = compute_metrics(ep_pred, ep_label)
-        per_epoch_results.loc[ep, cols] = rocauc[1:6]
+        per_epoch_results.loc[ep, cols] = rocauc[1:config["n_future_dx"]+1]
         
         cind = pycox_cindex_td_from_outputs(ep_pred, ep_label)
 
