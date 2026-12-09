@@ -67,8 +67,65 @@ The split indices (`0`–`9`) correspond to the split identifiers used in the ex
 | 9 | 256 | 8 | 512 | 8 | 128 | 8 |
 
 All other training settings follow those described in Section 4.1 and Appendix A.10 of the paper. For SEM-HD, the backbone hyperparameters were not retuned; only the method-specific distillation weight and temperature were selected using validation performance.
-Example:
+### Example: Train a longitudinal baseline
+
 ```bash
-python main.py --config <YOUR_CONFIG> [other args...] 
+python main.py \
+    --model-type LoMaR \
+    --exp-id 0 \
+    --path-to-csv ./metadata/split_0.csv \
+    --model-embedding-dim 256 \
+    --n-heads 4 \
+    --n-future-dx 5
+```
 
+### Example: Train a horizon-specific teacher
 
+```bash
+python main.py \
+    --model-type LoMaR \
+    --exp-id 0 \
+    --path-to-csv ./metadata/split_0.csv \
+    --model-embedding-dim 256 \
+    --n-heads 4 \
+    --n-future-dx 5 \
+    --teacher-horizon 5
+```
+
+### Example: Train a VMRA baseline
+
+```bash
+python main.py \
+    --model-type VMRA \
+    --exp-id 0 \
+    --path-to-csv ./metadata/split_0.csv \
+    --n-heads 4 \
+    --n-future-dx 5
+```
+
+Replace the metadata path and backbone hyperparameters with the corresponding values for each dataset and split. To train horizon-specific teachers, set `--teacher-horizon` to the corresponding prediction horizon (e.g., 1 through 5).
+
+The remaining training hyperparameters use the default settings described in the paper. To view all available arguments, run:
+
+```bash
+python main.py --help
+```
+
+### Split-Specific VMRA Hyperparameters
+
+The following table reports the number of attention heads (`n_heads`) used for the VMRA backbone across the 10 patient-level splits. The selected backbone configuration was kept fixed when training the corresponding VMRA+SEM-HD model.
+
+| Split | VMRA `n_heads` |
+|---|---:|
+| 0 | 4 |
+| 1 | 1 |
+| 2 | 8 |
+| 3 | 8 |
+| 4 | 1 |
+| 5 | 1 |
+| 6 | 8 |
+| 7 | 1 |
+| 8 | 1 |
+| 9 | 8 |
+
+All other training settings follow those described in Section 4.1 and Appendix A.10 of the paper. For both LoMaR and VMRA, the backbone hyperparameters were kept fixed when training SEM-HD; only the method-specific distillation weight and temperature were selected using validation performance.
