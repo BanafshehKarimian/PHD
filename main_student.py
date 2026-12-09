@@ -168,63 +168,65 @@ def kd_bce_binary(student_logits, teacher_logits, mask=None, T=4.0, reduction="m
         return loss
 
     return loss.mean() if reduction == "mean" else loss.sum()
-def get_loss(outputs, labels, out, pos_weight=None, alpha_f = 0.1, alpha_l = 0.1, tmp = 4):
-    """
-    outputs: [B, K] logits
-    labels:  [B, K] in {0,1,-1} where -1 is Unknown
-    pos_weight: [K] tensor or None
-    """
-    label_mask = (labels != -1).float()            # [B, K]
-    labels_safe = torch.clamp(labels, 0, 1).float()  # [B, K]
+def get_loss(
+    outputs,
+    labels,
+    out,
+    pos_weight=None,
+    alpha_f=1.0,
+    alpha_l=1.0,
+    tmp=4.0
+):
 
-    # BCE with logits supports pos_weight (per class/horizon)
+    label_mask = (labels != -1).float()
+    labels_safe = labels.clamp(0, 1).float()
+
     per_elem = F.binary_cross_entropy_with_logits(
         outputs,
         labels_safe,
-        pos_weight=pos_weight,     # None or [K] broadcast to [B,K]
+        pos_weight=pos_weight,
         reduction="none"
-    )  # [B, K]
+    )
 
-    # mask out Unknowns and normalize by #known labels
-    loss = (per_elem * label_mask).sum() / label_mask.sum().clamp(min=1.0)
-    mse_loss = history_impute_loss(out['pred'], out['true'], out['mask'])
-    #print(mse_loss)
-    loss += alpha_f*mse_loss
-    k = 4
-    loss += alpha_l * kd_bce_binary(
-        student_logits=out["logits"]["pred"][:, k],
-        teacher_logits=out["logits"]["true"][0][:, k],
-        mask=label_mask[:, k],
-        T=tmp
+    loss = (
+        (per_elem * label_mask).sum()
+        / label_mask.sum().clamp(min=1.0)
     )
-    k = 3
-    loss += alpha_l * kd_bce_binary(
-        student_logits=out["logits"]["pred"][:, k],
-        teacher_logits=out["logits"]["true"][1][:, k],
-        mask=label_mask[:, k],
-        T=tmp
-    )
-    loss += alpha_l * kd_bce_binary(
-        student_logits=out["logits"]["pred"][:, 0],
-        teacher_logits=out["logits"]["true"][2][:, 0],
-        mask=label_mask[:, k],
-        T=tmp
-    )
-    loss += alpha_l * kd_bce_binary(
-        student_logits=out["logits"]["pred"][:, 1],
-        teacher_logits=out["logits"]["true"][2][:, 1],
-        mask=label_mask[:, k],
-        T=tmp
-    )
-    loss += alpha_l * kd_bce_binary(
-        student_logits=out["logits"]["pred"][:, 2],
-        teacher_logits=out["logits"]["true"][2][:, 2],
-        mask=label_mask[:, k],
-        T=tmp
-    )
-    #loss +=  alpha_l*kd_loss_multilabel(out["logits"]["pred"][:,-2:], out["logits"]["true"][:,-2:], mask = label_mask[:,-2:], temperature = 8)
-    #loss_f = 1.0 - F.cosine_similarity(out["pred_f"], out["true_f"], dim=-1)
-    #loss +=  alpha*loss_f.sum()
+
+    if alpha_f > 0:
+        feature_loss = history_impute_loss(
+            out["pred"],
+            out["true"],
+            out["mask"]
+        )
+
+        loss = loss + alpha_f * feature_loss
+
+    if alpha_l > 0:
+        student_logits = out["logits"]["pred"]
+        teachers = out["logits"]["true"]
+
+        K = outputs.shape[1]
+        n_teachers = len(teachers)
+
+        if n_teachers not in (1, K):
+            raise ValueError(
+                f"Expected 1 or {K} teachers, got {n_teachers}"
+            )
+
+        for k in range(K):
+            # Single teacher or horizon-specific teacher
+            teacher_idx = 0 if n_teachers == 1 else k
+
+            kd_loss = kd_bce_binary(
+                student_logits=student_logits[:, k],
+                teacher_logits=teachers[teacher_idx][:, k],
+                mask=label_mask[:, k],
+                T=tmp
+            )
+
+            loss = loss + alpha_l * kd_loss
+
     return loss
 
 def get_example_config():  # without density, ver_1 data, visit aug off, no risk, with long early stop, survival.
@@ -235,12 +237,12 @@ def get_example_config():  # without density, ver_1 data, visit aug off, no risk
 
     # experiment
     p.add_argument("--exp-id", type=int, default=0)
-    p.add_argument("--batch-size", type=int, default=2048)
     p.add_argument("--weight-decay", type=float, default=1e-5)
     p.add_argument("--init-lr", type=float, default=1e-3)
-    p.add_argument("--train-epoch", type=int, default=50)
-    p.add_argument("--early", type=int, default=20)
-
+    p.add_argument("--batch-size", type=int, default=None)
+    p.add_argument("--train-epoch", type=int, default=30)
+    p.add_argument("--early", type=int, default=5)
+    
     # model
     p.add_argument("--n-past-visits", type=int, default=5,
                    help="present point + 4 years of history")
@@ -254,10 +256,9 @@ def get_example_config():  # without density, ver_1 data, visit aug off, no risk
                    help="path to model weights .pth (optional)")
     p.add_argument("--model-type", type=str, default="LoMaR",
                    help="what model to load")
-    p.add_argument("--alpha-l", type=float, default=0.1)
-    p.add_argument("--alpha-f", type=float, default=0.1)
-    p.add_argument("--tmp", type=float, default=4)
-
+    p.add_argument("--alpha-f", type=float, default=1.0)
+    p.add_argument("--alpha-l", type=float, default=1.0)
+    p.add_argument("--tmp", type=float, default=4.0)
     # data
     p.add_argument(
         "--path-to-csv",
@@ -273,11 +274,21 @@ def get_example_config():  # without density, ver_1 data, visit aug off, no risk
                    help="root folder where the run folder will be created")
     p.add_argument("--run-name", type=str, default="",
                    help="optional override for results subfolder name")
-    p.add_argument("--path_t1", type=str, default="")
-    p.add_argument("--path_t2", type=str, default="")
-    p.add_argument("--path_t3", type=str, default="")
+    p.add_argument(
+        "--teacher-paths",
+        nargs="*",
+        default=[],
+        help="Teacher checkpoints in ascending horizon order"
+    )
+    p.add_argument(
+        "--imputer-path",
+        type=str,
+        default=None
+    )
 
     args = p.parse_args()
+    if args.batch_size is None:
+        args.batch_size = 1024 if args.model_type == "VMRA" else 2048
 
     # Build config dict with your original keys
     config = {
@@ -304,9 +315,8 @@ def get_example_config():  # without density, ver_1 data, visit aug off, no risk
         "alpha_f": args.alpha_f,
         "alpha_l": args.alpha_l,
         "tmp": args.tmp,
-        "path_t1": args.path_t1,
-        "path_t2": args.path_t2,
-        "path_t3": args.path_t3,
+        "teacher_paths": args.teacher_paths,
+        "imputer_path": args.imputer_path,
     }
     return config
 
@@ -400,8 +410,8 @@ def evalute(model, test_dataset, test_loader, config, fpr = None):
 
             # Store results in a dataframe for easy averaging/printing.
             pseudo_results.loc[i_pseudo, 'history_masking_id'] = test_dataset.history_masking_id
-            cols = ['1_year', '2_year', '3_year', '4_year', '5_year']
-            pseudo_results.loc[i_pseudo, cols] = pseudo_rocauc[1:6]
+            cols = [f'{i+1}_year' for i in range(config["n_future_dx"])]
+            pseudo_results.loc[i_pseudo, cols] = pseudo_rocauc[1:config["n_future_dx"]+1]
             pseudo_results.loc[i_pseudo, ['c_index']] = pseudo_cind
 
         # Average across pseudo groups; indexed by history_masking_id for convenience.
@@ -417,7 +427,12 @@ def evalute(model, test_dataset, test_loader, config, fpr = None):
 
 def train(model, train_loader, val_loader, config):
     run_dir = f'{config["exp_id"]}_{config["history_masking_id"]}_{config["init_lr"]}_{config["weight_decay"]}_{config["model_embedding_dim"]}_{config["n_heads"]}_{config["alpha_l"]}_{config["alpha_f"]}_{config["tmp"]}'
-
+    run_dir += (
+        f'_{config["model_type"]}'
+        f'_K{config["n_future_dx"]}'
+        f'_teachers{len(config["teacher_paths"])}'
+        f'_pretrained{int(config["imputer_path"] is not None)}'
+    )
     config["results_dir"] = os.path.join(config["results_root"], run_dir)
     os.makedirs(config["results_dir"], exist_ok=True)
     device = torch.device(config['torch_device'])
@@ -435,7 +450,7 @@ def train(model, train_loader, val_loader, config):
         eta_min=config.get("min_lr", 1e-6)
     )
 
-    cols = ['1_year', '2_year', '3_year', '4_year', '5_year']
+    cols = [f'{i+1}_year' for i in range(config["n_future_dx"])]
     per_epoch_results = pd.DataFrame()
 
 
@@ -479,12 +494,12 @@ def train(model, train_loader, val_loader, config):
             ep_pred.append(outputs.detach().cpu())
             ep_label.append(labels.detach().cpu())
 
-        #scheduler.step()
+        scheduler.step()
         ep_pred = torch.cat(ep_pred, dim=0).numpy()
         ep_label = torch.cat(ep_label, dim=0).numpy()
 
         rocauc = compute_metrics(ep_pred, ep_label)
-        per_epoch_results.loc[ep, cols] = rocauc[1:6]
+        per_epoch_results.loc[ep, cols] = rocauc[1:config["n_future_dx"]+1]
         
         cind = pycox_cindex_td_from_outputs(ep_pred, ep_label)
 
@@ -521,7 +536,7 @@ def train(model, train_loader, val_loader, config):
             noimprove = 0
         else:
             noimprove += 1
-        if noimprove > config["early"]:
+        if noimprove >= config["early"]:
             break
     
     return {"train_results": per_epoch_results.to_dict(), "best_metric": best_metric}
@@ -538,10 +553,17 @@ def run_train(config):
   
     # Create model and load pretrained weights.
     model = model_dict[config["model_type"]](config).to(device)
-    model.add_teacher_model(config["path_t1"])
-    model.add_teacher_model(config["path_t2"])
-    model.add_teacher_model(config["path_t3"])
-    model.load_imputer(f'./results/imp_mse/{config["exp_id"]}_train/best.pth')
+    teacher_paths = config["teacher_paths"]
+
+    if len(teacher_paths) not in (1, config["n_future_dx"]):
+        raise ValueError(
+            "Provide one teacher or one teacher per horizon."
+        )
+
+    for path in teacher_paths:
+        model.add_teacher_model(path)
+        
+    model.load_imputer(config["imputer_path"])
     
 
     history_masking_id = config["history_masking_id"]
